@@ -1,0 +1,19 @@
+# Node / Next.js
+node_modules/
+**/node_modules/
+.next/
+out/
+dist/
+.npm/
+npm-debug.log*
+yarn-error.log*
+
+# OS / IDE
+.DS_Store
+*.log
+.idea/
+.vscode/
+
+# Env
+.env
+.env.*
