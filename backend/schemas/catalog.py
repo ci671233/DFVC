@@ -76,6 +76,7 @@ class CatalogSelectionUpdate(BaseModel):
 
 class CatalogScanResponse(BaseModel):
     version: int
+    version_id: int  # Phase 3: 임베딩 생성 시 필요
     tables: List[CatalogTableResponse]
     columns: List[CatalogColumnResponse]
     joins: List[CatalogJoinResponse]

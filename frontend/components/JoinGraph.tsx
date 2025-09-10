@@ -214,7 +214,7 @@ export default function JoinGraph({ catalog, dbConnId, botId, onUpdate }: JoinGr
   const joinConnections = calculateJoinConnections()
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-h-screen">
       {/* 헤더 */}
       <Card>
         <CardHeader>
@@ -242,7 +242,7 @@ export default function JoinGraph({ catalog, dbConnId, botId, onUpdate }: JoinGr
         <CardContent className="p-0">
           <div 
             ref={graphRef}
-            className="relative bg-gray-50 min-h-[600px] overflow-auto"
+            className="relative bg-gray-50 h-[900px] overflow-auto"
             onMouseMove={handleTableDrag}
             onMouseUp={handleTableDragEnd}
             onMouseLeave={handleTableDragEnd}
@@ -491,7 +491,7 @@ function JoinModal({ isOpen, onClose, selectedTables, selectedColumns, initialJo
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <Card className="w-full max-w-2xl max-h-[80vh] overflow-y-auto">
+                  <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         <CardHeader>
           <CardTitle>{initialJoin ? '조인 편집' : '조인 추가'}</CardTitle>
           <CardDescription>

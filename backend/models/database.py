@@ -1,8 +1,10 @@
-from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, JSON, ForeignKey, Enum
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, JSON, ForeignKey, Enum, Float, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
+
+# Phase 3: Vector search moved to Qdrant
 
 Base = declarative_base()
 
@@ -156,10 +158,59 @@ class Query(Base):
 
 class ModelCredential(Base):
     __tablename__ = "model_credentials"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "provider", name="unique_owner_provider"),
+        {"extend_existing": True}
+    )
     
     id = Column(Integer, primary_key=True, index=True)
     owner_id = Column(String, nullable=False, index=True)
     provider = Column(String, nullable=False)  # openai, anthropic, cohere, ollama
     key_ref = Column(String, nullable=False)  # encrypted API key
     scope = Column(String, default="user")  # org, project, user
-    created_at = Column(DateTime, default=datetime.utcnow) 
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+# Phase 3: BGE-M3 Embedding moved to Qdrant
+# PostgreSQL only stores metadata, vectors are in Qdrant
+
+class EmbeddingStatus(Base):
+    __tablename__ = "embedding_status"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    version_id = Column(Integer, ForeignKey("catalog_versions.id"), nullable=False, unique=True)
+    model_name = Column(String, nullable=False, default="BAAI/bge-m3")
+    table_count = Column(Integer, default=0)
+    column_count = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+    
+    # Relationships
+    version = relationship("CatalogVersion")
+
+class ModelCredential(Base):
+    __tablename__ = "model_credentials"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "provider", name="unique_owner_provider"),
+        {"extend_existing": True}
+    )
+    
+    id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(String, nullable=False)
+    provider = Column(String, nullable=False)  # openai, anthropic, google, cohere
+    api_key = Column(String, nullable=False)  # 암호화 저장 (실제로는 KMS 사용)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+
+class UserApiKey(Base):
+    __tablename__ = "user_api_keys"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String, nullable=False, index=True)
+    provider = Column(String, nullable=False)  # openai, anthropic, google, cohere
+    api_key = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Unique constraint
+    __table_args__ = (UniqueConstraint('user_id', 'provider', name='uq_user_provider'),)

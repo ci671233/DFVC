@@ -197,7 +197,7 @@ join:
 
 ## 9. 임베딩/검색
 
-임베딩: BGE-M3 + pgvector
+임베딩: BGE-M3 + qdrant
 
 인덱싱 단위: 테이블 노드(name+설명+대표 컬럼), 컬럼 노드(table.col+설명+동의어+역할)
 

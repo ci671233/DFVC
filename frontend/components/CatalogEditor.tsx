@@ -32,6 +32,7 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
     columns: {},
     joins: {}
   })
+  const [synonymsText, setSynonymsText] = useState<Record<string, string>>({})
 
   useEffect(() => {
     fetchCatalog()
@@ -80,20 +81,41 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
     
     try {
       setSaving(true)
-      await updateCatalog(catalog.version, {
-        tables: Object.entries(changes.tables).map(([key, changes]) => {
-          const [schema, table] = key.split('.')
-          return { schema, table, ...changes }
-        }),
-        columns: Object.entries(changes.columns).map(([key, changes]) => {
-          const [schema, table, column] = key.split('.')
-          return { schema, table, column, ...changes }
-        }),
-        joins: []
+      
+      // 변경된 테이블들을 업데이트
+      const tableUpdates = Object.entries(changes.tables).map(([key, changes]) => {
+        const [schema, table] = key.split('.')
+        return { 
+          schema, 
+          table, 
+          ...changes,
+          user_modified: true  // 사용자가 수정했음을 표시
+        }
+      })
+      
+      // 변경된 컬럼들을 업데이트  
+      const columnUpdates = Object.entries(changes.columns).map(([key, changes]) => {
+        const [schema, table, column] = key.split('.')
+        return { 
+          schema, 
+          table, 
+          column, 
+          ...changes,
+          user_modified: true  // 사용자가 수정했음을 표시
+        }
+      })
+      
+      // API 호출 (올바른 API 사용)
+      await updateCatalogSelection(dbConnId, botId, {
+        tables: tableUpdates,
+        columns: columnUpdates
       })
       
       setChanges({ tables: {}, columns: {}, joins: {} })
       setEditingItem(null)
+      
+      // 카탈로그 다시 로드
+      await fetchCatalog()
       onUpdate?.()
     } catch (err) {
       setError('Failed to save changes')
@@ -175,7 +197,7 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
                 : 'text-gray-500 hover:text-gray-700'
             }`}
           >
-            📋 테이블 ({selectedTables.length}/{catalog.tables.length})
+            테이블 ({selectedTables.length}/{catalog.tables.length})
           </button>
           <button
             onClick={() => setActiveTab('columns')}
@@ -185,7 +207,7 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
                 : 'text-gray-500 hover:text-gray-700'
             }`}
           >
-            📝 컬럼 ({selectedColumns.length}/{catalog.columns.length})
+            컬럼 ({selectedColumns.length}/{catalog.columns.length})
           </button>
         </div>
 
@@ -212,7 +234,7 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
               <Card key={schema} className="mb-4">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-lg">
-                    📁 {schema} 스키마
+                    {schema} 스키마
                     <span className="ml-2 text-sm font-normal text-gray-500">
                       ({schemaTables.length}개 테이블)
                     </span>
@@ -268,13 +290,46 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
                               
                               <div>
                                 <Label htmlFor={`tags-${tableKey}`}>태그</Label>
+                                <p className="text-xs text-gray-500 mb-2">
+                                  테이블의 특성을 설명하는 태그를 선택하세요. 이 정보는 AI가 더 정확한 SQL을 생성하는데 도움이 됩니다.
+                                </p>
                                 <div className="space-y-3">
-                                  {/* 미리 정의된 태그들 */}
+                                  {/* 간단하고 직관적인 태그들 */}
                                   {[
-                                    { key: 'category', label: '카테고리', values: ['사용자데이터 (고객, 회원 정보)', '거래데이터 (주문, 결제, 판매)', '참조데이터 (상품, 지역, 분류 코드)', '로그데이터 (접속, 이벤트 로그)', '설정데이터 (시스템 설정, 코드)'] },
-                                    { key: 'sensitivity', label: '민감도', values: ['높음 (개인정보, 기밀)', '보통 (일반 업무 데이터)', '낮음 (공개 가능한 데이터)'] },
-                                    { key: 'business_area', label: '업무영역', values: ['운영 (일상 업무)', '재무 (회계, 예산)', '마케팅 (광고, 프로모션)', '인사 (직원, 급여)'] },
-                                    { key: 'data_type', label: '데이터타입', values: ['수치데이터 (매출, 수량 등 측정값)', '기준데이터 (날짜, 고객, 상품 등 분석 기준)', '연결테이블 (다대다 관계 중간 테이블)'] }
+                                    { 
+                                      key: 'table_type', 
+                                      label: '테이블 종류', 
+                                      values: [
+                                        '사용자 (고객, 회원, 직원 정보)', 
+                                        '거래 (주문, 결제, 판매 내역)', 
+                                        '상품 (제품, 서비스, 재고)', 
+                                        '지역 (주소, 지역코드, 매핑)',
+                                        '로그 (접속, 이벤트, 시스템)',
+                                        '코드 (분류, 상태, 설정값)',
+                                        '통계 (집계, 요약, 분석)',
+                                        '기타 (미분류, 임시, 테스트)'
+                                      ] 
+                                    },
+                                    { 
+                                      key: 'importance', 
+                                      label: '중요도', 
+                                      values: [
+                                        '핵심 (자주 사용하는 주요 데이터)', 
+                                        '보통 (가끔 사용하는 데이터)', 
+                                        '참고용 (드물게 사용하는 데이터)'
+                                      ] 
+                                    },
+                                                                         { 
+                                       key: 'data_pattern', 
+                                       label: '데이터 특성', 
+                                       values: [
+                                         '실시간 (계속 변경되는 데이터)', 
+                                         '배치 (정기적으로 업데이트)', 
+                                         '마스터 (기준정보, 드물게 변경)', 
+                                         '이력 (과거 데이터, 변경 없음)',
+                                         '임시 (테스트용, 일시적 사용)'
+                                       ] 
+                                     }
                                   ].map(tagGroup => {
                                     const currentTags = tableChanges.tags ?? table.tags ?? {}
                                     return (
@@ -356,7 +411,7 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
               <Card key={schema} className="mb-4">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-lg">
-                    📁 {schema} 스키마
+                    {schema} 스키마
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="pt-0">
@@ -422,6 +477,9 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
                                     </div>
                                     <div>
                                       <Label htmlFor={`role-${columnKey}`}>역할</Label>
+                                      <p className="text-xs text-gray-500 mb-1">
+                                        컬럼의 데이터 분석 역할을 지정하세요.
+                                      </p>
                                       <select
                                         id={`role-${columnKey}`}
                                         value={columnChanges.role ?? column.role ?? ''}
@@ -429,20 +487,29 @@ export default function CatalogEditor({ dbConnId, botId, catalog: externalCatalo
                                         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                                       >
                                         <option value="">역할 없음</option>
-                                        <option value="time">시간</option>
-                                        <option value="metric">메트릭</option>
-                                        <option value="dimension">차원</option>
-                                        <option value="id">ID</option>
+                                        <option value="id">식별자 (ID, 코드, 키값)</option>
+                                        <option value="time">날짜시간 (생성일, 수정일, 기간)</option>
+                                        <option value="metric">수치 (매출, 수량, 금액, 점수)</option>
+                                        <option value="dimension">분류 (카테고리, 상태, 지역, 타입)</option>
                                       </select>
                                     </div>
                                     <div>
                                       <Label htmlFor={`synonyms-${columnKey}`}>동의어 (쉼표로 구분)</Label>
-                                      <Input
+                                      <p className="text-xs text-gray-500 mb-1">
+                                        이 컬럼을 다른 이름으로 부를 수 있는 단어들 (예: 매출액, 판매금액, 수익)
+                                      </p>
+                                      <input
                                         id={`synonyms-${columnKey}`}
-                                        value={(columnChanges.synonyms ?? column.synonyms ?? []).join(', ')}
-                                        onChange={(e) => handleEdit('columns', columnKey, 'synonyms', 
-                                          e.target.value.split(',').map(s => s.trim()).filter(Boolean)
-                                        )}
+                                        type="text"
+                                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                                        value={synonymsText[columnKey] ?? (columnChanges.synonyms ?? column.synonyms ?? []).join(', ')}
+                                        onChange={(e) => {
+                                          setSynonymsText(prev => ({ ...prev, [columnKey]: e.target.value }))
+                                        }}
+                                        onBlur={(e) => {
+                                          const synonymsArray = e.target.value.split(',').map(s => s.trim()).filter(s => s.length > 0)
+                                          handleEdit('columns', columnKey, 'synonyms', synonymsArray)
+                                        }}
                                         placeholder="매출, 판매액, revenue"
                                       />
                                     </div>

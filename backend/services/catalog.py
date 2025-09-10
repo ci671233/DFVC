@@ -98,6 +98,7 @@ class CatalogService:
         
         return CatalogScanResponse(
             version=new_version,
+            version_id=catalog_version.id,
             tables=[CatalogTableResponse(**t) for t in tables],
             columns=[CatalogColumnResponse(**c) for c in columns],
             joins=[CatalogJoinResponse(**j) for j in joins]
@@ -106,14 +107,13 @@ class CatalogService:
     def _scan_db_schema(self, db_conn: DBConnection) -> Tuple[List[Dict], List[Dict]]:
         """실제 데이터베이스 스키마를 스캔합니다."""
         
-        # 연결 문자열 생성
-        if db_conn.type == DBType.POSTGRES:
-            conn_str = f"postgresql://{db_conn.ro_user}:{db_conn.ro_password}@{db_conn.host}:{db_conn.port}/{db_conn.database}"
-        elif db_conn.type == DBType.DB2:
-            # DB2 연결 문자열 - 다양한 형식 시도
-            conn_str = f"db2+ibm_db://{db_conn.ro_user}:{db_conn.ro_password}@{db_conn.host}:{db_conn.port}/{db_conn.database}"
-        else:
-            raise ValueError(f"Unsupported database type: {db_conn.type}")
+        # DB2의 경우 직접 fallback 사용 (SQLAlchemy inspector 문제 회피)
+        if db_conn.type == DBType.DB2:
+            logger.info("Using DB2 fallback connection (avoiding SQLAlchemy inspector issues)")
+            return self._scan_db2_fallback(db_conn)
+        
+        # PostgreSQL 등 다른 DB는 SQLAlchemy 사용
+        conn_str = f"postgresql://{db_conn.ro_user}:{db_conn.ro_password}@{db_conn.host}:{db_conn.port}/{db_conn.database}"
         
         logger.info(f"Attempting to connect to {db_conn.type} database: {db_conn.host}:{db_conn.port}/{db_conn.database}")
         
@@ -122,9 +122,6 @@ class CatalogService:
             inspector = inspect(engine)
         except Exception as e:
             logger.error(f"Failed to create engine or inspector: {e}")
-            # DB2의 경우 다른 연결 방식 시도
-            if db_conn.type == DBType.DB2:
-                return self._scan_db2_fallback(db_conn)
             raise
         
         tables = []
@@ -140,6 +137,13 @@ class CatalogService:
                     # 테이블 정보
                     try:
                         table_comment = inspector.get_table_comment(table_name, schema=schema_name).get('text', '')
+                        # 튜플이나 기타 타입을 문자열로 변환
+                        if isinstance(table_comment, (tuple, list)):
+                            table_comment = str(table_comment[0]) if table_comment else ''
+                        elif table_comment is None:
+                            table_comment = ''
+                        else:
+                            table_comment = str(table_comment)
                     except:
                         table_comment = ''
                     
@@ -156,12 +160,21 @@ class CatalogService:
                     # 컬럼 정보
                     try:
                         for col in inspector.get_columns(table_name, schema=schema_name):
+                            col_comment = col.get('comment', '')
+                            # 튜플이나 기타 타입을 문자열로 변환
+                            if isinstance(col_comment, (tuple, list)):
+                                col_comment = str(col_comment[0]) if col_comment else ''
+                            elif col_comment is None:
+                                col_comment = ''
+                            else:
+                                col_comment = str(col_comment)
+                                
                             columns.append({
                                 'schema': schema_name,
                                 'table': table_name,
                                 'column': col['name'],
                                 'dtype': str(col['type']),
-                                'comment': col.get('comment', ''),
+                                'comment': col_comment,
                                 'role': None,
                                 'synonyms': [],
                                 'user_modified': False,
@@ -306,7 +319,14 @@ class CatalogService:
                     schema, table_name, comment = row
                     schema = schema.strip() if schema else 'DEFAULT'
                     table_name = table_name.strip() if table_name else ''
-                    comment = comment.strip() if comment else ''
+                    
+                    # comment 안전 처리 (튜플/리스트 방지)
+                    if isinstance(comment, (tuple, list)):
+                        comment = str(comment[0]) if comment else ''
+                    elif comment is None:
+                        comment = ''
+                    else:
+                        comment = str(comment).strip()
                     
                     tables.append({
                         'schema': schema,
@@ -335,7 +355,14 @@ class CatalogService:
                             col_name, col_type, col_comment = col_row
                             col_name = col_name.strip() if col_name else ''
                             col_type = col_type.strip() if col_type else 'VARCHAR'
-                            col_comment = col_comment.strip() if col_comment else ''
+                            
+                            # col_comment 안전 처리 (튜플/리스트 방지)
+                            if isinstance(col_comment, (tuple, list)):
+                                col_comment = str(col_comment[0]) if col_comment else ''
+                            elif col_comment is None:
+                                col_comment = ''
+                            else:
+                                col_comment = str(col_comment).strip()
                             
                             columns.append({
                                 'schema': schema,
@@ -380,16 +407,36 @@ class CatalogService:
     def _save_catalog_data(self, version_id: int, tables: List[Dict], columns: List[Dict], joins: List[Dict]):
         """카탈로그 데이터를 데이터베이스에 저장합니다."""
         
-        # 테이블 저장
+        # 테이블 저장 (comment 필드 안전 처리)
         for table_data in tables:
+            # comment 필드 안전 처리
+            if 'comment' in table_data:
+                comment = table_data['comment']
+                if isinstance(comment, (tuple, list)):
+                    table_data['comment'] = str(comment[0]) if comment else ''
+                elif comment is None:
+                    table_data['comment'] = ''
+                else:
+                    table_data['comment'] = str(comment)
+            
             catalog_table = CatalogTable(
                 version_id=version_id,
                 **table_data
             )
             self.db.add(catalog_table)
         
-        # 컬럼 저장
+        # 컬럼 저장 (comment 필드 안전 처리)
         for column_data in columns:
+            # comment 필드 안전 처리
+            if 'comment' in column_data:
+                comment = column_data['comment']
+                if isinstance(comment, (tuple, list)):
+                    column_data['comment'] = str(comment[0]) if comment else ''
+                elif comment is None:
+                    column_data['comment'] = ''
+                else:
+                    column_data['comment'] = str(comment)
+            
             catalog_column = CatalogColumn(
                 version_id=version_id,
                 **column_data
@@ -442,6 +489,7 @@ class CatalogService:
         
         return CatalogScanResponse(
             version=latest_version.version,
+            version_id=latest_version.id,
             tables=[CatalogTableResponse.model_validate(t) for t in tables],
             columns=[CatalogColumnResponse.model_validate(c) for c in columns],
             joins=[CatalogJoinResponse.model_validate(j) for j in joins]
@@ -474,35 +522,71 @@ class CatalogService:
         if not version:
             raise ValueError("Catalog version not found or access denied")
         
-        # 테이블 선택 상태 업데이트
+        # 테이블 선택 상태 및 메타데이터 업데이트
         if selection_update.tables:
             for table_update in selection_update.tables:
                 schema = table_update.get('schema')
                 table = table_update.get('table')
-                selected = table_update.get('selected', False)
                 
                 if schema and table:
-                    self.db.query(CatalogTable).filter(
-                        CatalogTable.version_id == version_id,
-                        CatalogTable.schema == schema,
-                        CatalogTable.table == table
-                    ).update({'selected': selected})
+                    # 업데이트할 필드들 준비
+                    update_fields = {}
+                    
+                    # 선택 상태
+                    if 'selected' in table_update:
+                        update_fields['selected'] = table_update['selected']
+                    
+                    # 메타데이터 필드들
+                    if 'comment' in table_update:
+                        update_fields['comment'] = table_update['comment']
+                    if 'tags' in table_update:
+                        update_fields['tags'] = table_update['tags']
+                    if 'user_modified' in table_update:
+                        update_fields['user_modified'] = table_update['user_modified']
+                    if 'ai_suggested' in table_update:
+                        update_fields['ai_suggested'] = table_update['ai_suggested']
+                    
+                    if update_fields:
+                        self.db.query(CatalogTable).filter(
+                            CatalogTable.version_id == version_id,
+                            CatalogTable.schema == schema,
+                            CatalogTable.table == table
+                        ).update(update_fields)
         
-        # 컬럼 선택 상태 업데이트
+        # 컬럼 선택 상태 및 메타데이터 업데이트
         if selection_update.columns:
             for column_update in selection_update.columns:
                 schema = column_update.get('schema')
                 table = column_update.get('table')
                 column = column_update.get('column')
-                selected = column_update.get('selected', False)
                 
                 if schema and table and column:
-                    self.db.query(CatalogColumn).filter(
-                        CatalogColumn.version_id == version_id,
-                        CatalogColumn.schema == schema,
-                        CatalogColumn.table == table,
-                        CatalogColumn.column == column
-                    ).update({'selected': selected})
+                    # 업데이트할 필드들 준비
+                    update_fields = {}
+                    
+                    # 선택 상태
+                    if 'selected' in column_update:
+                        update_fields['selected'] = column_update['selected']
+                    
+                    # 메타데이터 필드들
+                    if 'comment' in column_update:
+                        update_fields['comment'] = column_update['comment']
+                    if 'role' in column_update:
+                        update_fields['role'] = column_update['role']
+                    if 'synonyms' in column_update:
+                        update_fields['synonyms'] = column_update['synonyms']
+                    if 'user_modified' in column_update:
+                        update_fields['user_modified'] = column_update['user_modified']
+                    if 'ai_suggested' in column_update:
+                        update_fields['ai_suggested'] = column_update['ai_suggested']
+                    
+                    if update_fields:
+                        self.db.query(CatalogColumn).filter(
+                            CatalogColumn.version_id == version_id,
+                            CatalogColumn.schema == schema,
+                            CatalogColumn.table == table,
+                            CatalogColumn.column == column
+                        ).update(update_fields)
         
         self.db.commit()
         logger.info(f"Selection updated for catalog version {version_id}")

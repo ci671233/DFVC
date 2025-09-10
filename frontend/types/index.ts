@@ -55,6 +55,7 @@ export interface CatalogJoin {
 
 export interface CatalogScanResponse {
   version: number
+  version_id: number  // Phase 3: 임베딩 생성 시 필요
   tables: CatalogTable[]
   columns: CatalogColumn[]
   joins: CatalogJoin[]

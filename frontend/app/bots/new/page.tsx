@@ -50,6 +50,9 @@ export default function NewBotPage() {
   }, [])
 
   const handleFeatureToggle = (feature: string) => {
+    // 조회는 필수 기능이므로 비활성화 불가
+    if (feature === 'lookup') return
+    
     setFormData(prev => ({
       ...prev,
       enabled_features: prev.enabled_features.includes(feature)
@@ -331,9 +334,9 @@ export default function NewBotPage() {
               <Label>활성화할 기능</Label>
               <div className="space-y-2">
                 {[
-                  { id: 'lookup', label: '조회', description: '데이터 검색 및 질의' },
-                  { id: 'visualize', label: '시각화', description: '표, 차트, 비교 분석' },
-                  { id: 'forecast', label: '예측', description: '시계열 데이터 예측' }
+                  { id: 'lookup', label: '조회 (필수)', description: '데이터 검색 및 질의 - 기본 기능', required: true },
+                  { id: 'visualization', label: '시각화', description: '차트, 그래프 자동 생성', required: false },
+                  { id: 'forecast', label: '예측', description: '시계열 데이터 기반 미래 예측', required: false }
                 ].map((feature) => (
                   <div key={feature.id} className="flex items-start space-x-3">
                     <input
@@ -341,10 +344,11 @@ export default function NewBotPage() {
                       id={feature.id}
                       checked={formData.enabled_features.includes(feature.id)}
                       onChange={() => handleFeatureToggle(feature.id)}
-                      className="mt-1"
+                      disabled={feature.required}
+                      className={`mt-1 ${feature.required ? 'cursor-not-allowed opacity-75' : ''}`}
                     />
                     <div>
-                      <Label htmlFor={feature.id} className="cursor-pointer">
+                      <Label htmlFor={feature.id} className={feature.required ? 'cursor-default' : 'cursor-pointer'}>
                         {feature.label}
                       </Label>
                       <p className="text-sm text-gray-600">{feature.description}</p>
