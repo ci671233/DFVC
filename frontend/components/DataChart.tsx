@@ -116,9 +116,25 @@ export default function DataChart({ chartData }: DataChartProps) {
       case 'line':
         return <Line data={data} options={chartOptions} />
       case 'pie':
-        return <Pie data={data} options={chartOptions} />
+        return <Pie data={data} options={{
+          ...chartOptions,
+          plugins: {
+            ...chartOptions.plugins,
+            legend: {
+              position: 'right' as const,
+            }
+          }
+        }} />
       case 'doughnut':
-        return <Doughnut data={data} options={chartOptions} />
+        return <Doughnut data={data} options={{
+          ...chartOptions,
+          plugins: {
+            ...chartOptions.plugins,
+            legend: {
+              position: 'right' as const,
+            }
+          }
+        }} />
       case 'scatter':
         return <Scatter data={data} options={chartOptions} />
       default:

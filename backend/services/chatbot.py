@@ -4,6 +4,7 @@ Phase 4: Chatbot Service - 자연어 질문을 SQL로 변환하고 실행
 
 import logging
 import json
+import re
 from typing import Dict, List, Any, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -198,6 +199,47 @@ class ChatbotService:
             model_profile = self.bot.model_profile or {}
             planner_model = model_profile.get("planner", "llama3.2:3b")
             
+            # 예측 질문 감지 - 더 포괄적인 키워드 추가
+            is_forecast_question = any(keyword in question.lower() for keyword in [
+                '예측', '예상', '전망', 'forecast', 'predict', '예상치', '향후', '미래',
+                '부터', '까지', '기간', '년도', '년간', '년부터', '년까지'
+            ])
+            
+            # 연도 범위가 포함된 질문도 예측으로 간주
+            if not is_forecast_question:
+                year_range_pattern = r'\d{4}년.*\d{4}년'
+                if re.search(year_range_pattern, question):
+                    is_forecast_question = True
+            
+            # 예측을 위한 과거 데이터 조회 로직
+            if is_forecast_question:
+                # 현재 연도 추출 (예: "2024년 예측" → 2024)
+                current_year = 2024  # 기본값
+                year_match = re.search(r'(\d{4})년', question)
+                if year_match:
+                    current_year = int(year_match.group(1))
+                
+                # 과거 데이터 조회 조건 추가
+                forecast_context = f"""
+예측 질문 감지: {question}
+
+중요한 예측 규칙:
+1. 예측을 위해서는 과거 데이터가 필요합니다
+2. 현재 연도({current_year})보다 이전의 데이터만 조회하세요
+3. 시간 순서대로 정렬하여 트렌드를 파악할 수 있도록 하세요
+4. 최소 3년 이상의 과거 데이터를 조회하세요
+5. 연도별, 월별, 분기별 등 시간 단위로 그룹화하세요
+6. 미래 연도는 조회하지 마세요 (예: 2024년 이후 데이터)
+
+예시:
+- "2024년부터 2026년까지 예측" → WHERE year < 2024
+- "2024년 예측" → WHERE year < 2024
+- "내년 예상" → WHERE year < 최댓값
+- "향후 3년 전망" → WHERE year < 최댓값
+"""
+            else:
+                forecast_context = ""
+
             messages = [
                 {
                     "role": "system",
@@ -212,6 +254,9 @@ class ChatbotService:
 3. WHERE 절을 사용하여 필터링하세요
 4. ORDER BY를 사용하여 정렬하세요
 5. 통계 분석을 위해 전체 데이터를 조회하세요
+6. 시간 관련 컬럼이 있다면 ORDER BY로 시간순 정렬하세요
+
+{forecast_context}
 
 응답 형식:
 ```sql
@@ -245,10 +290,39 @@ SELECT ... FROM ... WHERE ... ORDER BY ...;
             model_profile = self.bot.model_profile or {}
             refiner_model = model_profile.get("refiner", "llama3.2:3b")
             
-            messages = [
-                {
-                    "role": "system",
-                    "content": """당신은 SQL 검증 전문가입니다. 주어진 SQL을 검토하고 오류를 수정하세요.
+            # 예측 질문 감지
+            is_forecast_question = any(keyword in question.lower() for keyword in [
+                '예측', '예상', '전망', 'forecast', 'predict', '예상치', '향후', '미래',
+                '부터', '까지', '기간', '년도', '년간', '년부터', '년까지'
+            ])
+            
+            # 연도 범위가 포함된 질문도 예측으로 간주
+            if not is_forecast_question:
+                year_range_pattern = r'\d{4}년.*\d{4}년'
+                if re.search(year_range_pattern, question):
+                    is_forecast_question = True
+            
+            # 예측 질문인 경우 특별한 지침 제공
+            if is_forecast_question:
+                system_content = """당신은 SQL 검증 전문가입니다. 주어진 SQL을 검토하고 오류를 수정하세요.
+
+중요한 예측 질문 규칙:
+1. 예측을 위해서는 과거 데이터만 조회해야 합니다
+2. 현재 연도보다 이전의 데이터만 사용하세요
+3. 시간 조건을 변경하지 마세요 (예: < 연도, <= 연도-1 등)
+4. 문법 오류만 수정하고 데이터 범위는 유지하세요
+5. 미래 연도는 절대 조회하지 마세요
+
+검토 사항:
+1. 문법 오류 확인
+2. 테이블명/컬럼명 정확성 확인
+3. JOIN 조건 확인
+4. WHERE 절 최적화 (단, 시간 조건은 유지)
+5. 성능 개선
+
+수정된 SQL만 반환하세요."""
+            else:
+                system_content = """당신은 SQL 검증 전문가입니다. 주어진 SQL을 검토하고 오류를 수정하세요.
 
 검토 사항:
 1. 문법 오류 확인
@@ -258,6 +332,11 @@ SELECT ... FROM ... WHERE ... ORDER BY ...;
 5. 성능 개선
 
 수정된 SQL만 반환하세요."""
+            
+            messages = [
+                {
+                    "role": "system",
+                    "content": system_content
                 },
                 {
                     "role": "user",
@@ -357,21 +436,31 @@ SELECT ... FROM ... WHERE ... ORDER BY ...;
             # 질문 키워드 분석으로 차트 타입 결정
             question_lower = question.lower()
             
-            # 시계열 데이터 (년도, 월, 일 포함)
-            if any(keyword in question_lower for keyword in ['년', '월', '일', 'year', 'month', 'day', '시간', '기간', '추이', '변화']):
+            # 범용 시각화 키워드 분석
+            if any(keyword in question_lower for keyword in ['대시보드', '종합', '전체', '모든', 'dashboard']):
+                chart_type = "dashboard"
+                x_col = columns[0]
+                y_col = numeric_columns[0] if numeric_columns else columns[1]
+            # 시계열 데이터 (시간 관련)
+            elif any(keyword in question_lower for keyword in ['년', '월', '일', '시간', '기간', '추이', '변화', '트렌드', 'year', 'month', 'day', 'time', 'trend', 'change']):
                 chart_type = "line"
                 x_col = columns[0]  # 첫 번째 컬럼 (보통 시간)
                 y_col = numeric_columns[0] if numeric_columns else columns[1]
             # 비교 데이터 (카테고리별)
-            elif any(keyword in question_lower for keyword in ['비교', '순위', '상위', '하위', '구분', '분류']):
+            elif any(keyword in question_lower for keyword in ['비교', '순위', '상위', '하위', '구분', '분류', '대비', 'compare', 'ranking', 'top', 'bottom']):
                 chart_type = "bar"
                 x_col = text_columns[0] if text_columns else columns[0]
                 y_col = numeric_columns[0] if numeric_columns else columns[1]
             # 비율 데이터
-            elif any(keyword in question_lower for keyword in ['비율', '구성', '분포', '퍼센트', '%']):
+            elif any(keyword in question_lower for keyword in ['비율', '구성', '분포', '퍼센트', '%', '점유율', 'ratio', 'percentage', 'distribution', 'share']):
                 chart_type = "pie"
                 x_col = text_columns[0] if text_columns else columns[0]
                 y_col = numeric_columns[0] if numeric_columns else columns[1]
+            # 상관관계 데이터
+            elif any(keyword in question_lower for keyword in ['상관관계', '관계', '연관', '상관', 'correlation', 'relationship', 'association']):
+                chart_type = "scatter"
+                x_col = numeric_columns[0] if len(numeric_columns) >= 2 else columns[0]
+                y_col = numeric_columns[1] if len(numeric_columns) >= 2 else columns[1]
             # 기본값: 데이터 특성에 따라
             elif len(numeric_columns) >= 2:
                 chart_type = "line"
@@ -552,20 +641,27 @@ SELECT ... FROM ... WHERE ... ORDER BY ...;
             messages = [
                 {
                     "role": "system",
-                    "content": """당신은 데이터 분석 전문가입니다. SQL 쿼리 결과를 바탕으로 구체적인 수치와 계산을 포함한 정확한 답변을 제공하세요.
+                    "content": """당신은 데이터 분석 전문가입니다. SQL 쿼리 결과를 바탕으로 구체적이고 유용한 분석을 제공하세요.
 
 답변 형식:
-1. 질문에 대한 간단한 답변 (구체적 수치 포함)
-2. 주요 발견사항 (평균, 최대/최소값, 분포 등 구체적 분석)
-3. 추가 인사이트 (데이터 기반 해석)
+1. **핵심 답변** (구체적 수치와 함께)
+2. **주요 발견사항** (평균, 최대/최소값, 트렌드, 변화율 등)
+3. **인사이트** (데이터 기반 해석과 비즈니스 시사점)
 
-중요: 반드시 실제 데이터를 계산하여 구체적인 수치를 제공하세요. "다양한 구간에 분포" 같은 모호한 표현 대신 정확한 평균값, 최대값, 최소값을 계산하세요.
+분석 요구사항:
+- **반드시 실제 데이터를 계산**하여 구체적인 수치 제공
+- **평균, 최대, 최소값** 계산
+- **변화율이나 증감률** 계산 (가능한 경우)
+- **트렌드 분석** (상승/하락/안정)
+- **비교 분석** (전기 대비, 카테고리별 비교 등)
+- **비즈니스 관점**에서의 해석과 시사점
+- **데이터 품질** 고려 (누락값, 이상값 등)
 
 한국어로 답변하세요."""
                 },
                 {
                     "role": "user",
-                    "content": f"질문: {question}\n\nSQL 결과 데이터: {response['results']}\n\n총 {response['row_count']}개 행의 데이터를 분석하여 구체적인 수치를 계산해주세요."
+                    "content": f"질문: {question}\n\nSQL 결과 데이터: {response['results']}\n\n총 {response['row_count']}개 행의 데이터를 분석하여 구체적인 수치와 인사이트를 제공해주세요."
                 }
             ]
             
