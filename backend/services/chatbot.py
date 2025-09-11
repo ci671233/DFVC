@@ -436,32 +436,53 @@ SELECT ... FROM ... WHERE ... ORDER BY ...;
             # 질문 키워드 분석으로 차트 타입 결정
             question_lower = question.lower()
             
-            # 범용 시각화 키워드 분석
-            if any(keyword in question_lower for keyword in ['대시보드', '종합', '전체', '모든', 'dashboard']):
+            # 1. 명시적인 차트 타입 요청을 가장 우선순위로 확인
+            if any(keyword in question_lower for keyword in ['선그래프', '선 그래프', 'line chart', 'line graph', 'line']):
+                chart_type = "line"
+                x_col = columns[0]  # 첫 번째 컬럼 (보통 시간)
+                y_col = numeric_columns[0] if numeric_columns else columns[1]
+            elif any(keyword in question_lower for keyword in ['막대그래프', '막대 그래프', 'bar chart', 'bar graph', 'bar']):
+                chart_type = "bar"
+                x_col = text_columns[0] if text_columns else columns[0]
+                y_col = numeric_columns[0] if numeric_columns else columns[1]
+            elif any(keyword in question_lower for keyword in ['파이차트', '파이 차트', 'pie chart', 'pie graph', 'pie']):
+                chart_type = "pie"
+                x_col = text_columns[0] if text_columns else columns[0]
+                y_col = numeric_columns[0] if numeric_columns else columns[1]
+            elif any(keyword in question_lower for keyword in ['도넛차트', '도넛 차트', 'doughnut chart', 'doughnut graph', 'doughnut']):
+                chart_type = "doughnut"
+                x_col = text_columns[0] if text_columns else columns[0]
+                y_col = numeric_columns[0] if numeric_columns else columns[1]
+            elif any(keyword in question_lower for keyword in ['산점도', '산점 그래프', 'scatter chart', 'scatter graph', 'scatter']):
+                chart_type = "scatter"
+                x_col = numeric_columns[0] if len(numeric_columns) >= 2 else columns[0]
+                y_col = numeric_columns[1] if len(numeric_columns) >= 2 else columns[1]
+            # 2. 범용 시각화 키워드 분석
+            elif any(keyword in question_lower for keyword in ['대시보드', '종합', '전체', '모든', 'dashboard']):
                 chart_type = "dashboard"
                 x_col = columns[0]
                 y_col = numeric_columns[0] if numeric_columns else columns[1]
-            # 시계열 데이터 (시간 관련)
+            # 3. 시계열 데이터 (시간 관련) - 명시적 요청이 없을 때만
             elif any(keyword in question_lower for keyword in ['년', '월', '일', '시간', '기간', '추이', '변화', '트렌드', 'year', 'month', 'day', 'time', 'trend', 'change']):
                 chart_type = "line"
                 x_col = columns[0]  # 첫 번째 컬럼 (보통 시간)
                 y_col = numeric_columns[0] if numeric_columns else columns[1]
-            # 비교 데이터 (카테고리별)
+            # 4. 비교 데이터 (카테고리별) - 명시적 요청이 없을 때만
             elif any(keyword in question_lower for keyword in ['비교', '순위', '상위', '하위', '구분', '분류', '대비', 'compare', 'ranking', 'top', 'bottom']):
                 chart_type = "bar"
                 x_col = text_columns[0] if text_columns else columns[0]
                 y_col = numeric_columns[0] if numeric_columns else columns[1]
-            # 비율 데이터
+            # 5. 비율 데이터 - 명시적 요청이 없을 때만
             elif any(keyword in question_lower for keyword in ['비율', '구성', '분포', '퍼센트', '%', '점유율', 'ratio', 'percentage', 'distribution', 'share']):
                 chart_type = "pie"
                 x_col = text_columns[0] if text_columns else columns[0]
                 y_col = numeric_columns[0] if numeric_columns else columns[1]
-            # 상관관계 데이터
+            # 6. 상관관계 데이터 - 명시적 요청이 없을 때만
             elif any(keyword in question_lower for keyword in ['상관관계', '관계', '연관', '상관', 'correlation', 'relationship', 'association']):
                 chart_type = "scatter"
                 x_col = numeric_columns[0] if len(numeric_columns) >= 2 else columns[0]
                 y_col = numeric_columns[1] if len(numeric_columns) >= 2 else columns[1]
-            # 기본값: 데이터 특성에 따라
+            # 7. 기본값: 데이터 특성에 따라
             elif len(numeric_columns) >= 2:
                 chart_type = "line"
                 x_col = numeric_columns[0]
